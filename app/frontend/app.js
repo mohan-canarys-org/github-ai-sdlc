@@ -6,6 +6,9 @@ const message = document.getElementById("message");
 const saveBtn = document.getElementById("saveBtn");
 const cancelBtn = document.getElementById("cancelBtn");
 const fields = ["title", "description", "assignedTo", "priority", "area", "startDate", "endDate"];
+const PAGE_SIZE = 10;
+let currentPage = 1;
+let totalTasks = 0;
 const $ = (id) => document.getElementById(id);
 
 function fillSelect(id, values) {
@@ -45,9 +48,19 @@ function actionButton(label, className, onClick) {
 }
 
 async function loadTasks() {
-  const tasks = await request(API);
+  const result = await request(`${API}?page=${currentPage}&page_size=${PAGE_SIZE}`);
+  if (result.total_pages > 0 && currentPage > result.total_pages) {
+    currentPage = result.total_pages;
+    return loadTasks();
+  }
+  totalTasks = result.total;
+  $("pageIndicator").textContent = result.total_pages === 0
+    ? "No tasks"
+    : `Page ${result.page} of ${result.total_pages}`;
+  $("previousPageBtn").disabled = currentPage <= 1;
+  $("nextPageBtn").disabled = result.total_pages === 0 || currentPage >= result.total_pages;
   body.replaceChildren();
-  tasks.forEach((t) => {
+  result.items.forEach((t) => {
     const row = body.insertRow();
     cell(row, t.id);
     cell(row, t.title);
@@ -105,6 +118,21 @@ async function deleteTask(task) {
   }
 }
 
+async function changePage(page) {
+  const previousPage = currentPage;
+  currentPage = page;
+  message.textContent = "";
+  try {
+    await loadTasks();
+  } catch (e) {
+    currentPage = previousPage;
+    message.textContent = e.message;
+  }
+}
+
+$("previousPageBtn").addEventListener("click", () => changePage(currentPage - 1));
+$("nextPageBtn").addEventListener("click", () => changePage(currentPage + 1));
+
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   const data = Object.fromEntries(fields.map((f) => [f, $(f).value]));
@@ -117,6 +145,7 @@ form.addEventListener("submit", async (e) => {
     });
     message.textContent = "";
     resetForm();
+    if (!id) currentPage = Math.max(1, Math.ceil((totalTasks + 1) / PAGE_SIZE));
     await loadTasks();
   } catch (err) {
     message.textContent = err.message;

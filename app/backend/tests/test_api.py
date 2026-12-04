@@ -1,3 +1,6 @@
+import pytest
+
+
 def test_frontend_is_served_by_api(client):
     response = client.get("/")
     assert response.status_code == 200
@@ -19,9 +22,71 @@ def test_static_files_do_not_expose_backend(client):
 def test_list_tasks_returns_seed_data(client):
     res = client.get("/api/tasks")
     assert res.status_code == 200
-    ids = [t["id"] for t in res.json]
-    assert len(ids) == 15
+    ids = [t["id"] for t in res.json["items"]]
+    assert res.json["page"] == 1
+    assert res.json["page_size"] == 10
+    assert res.json["total"] == 15
+    assert res.json["total_pages"] == 2
+    assert len(ids) == 10
     assert ids == sorted(ids)
+
+
+def test_list_tasks_with_page_parameters_returns_requested_slice(client):
+    res = client.get("/api/tasks?page=2&page_size=5")
+    assert res.status_code == 200
+    assert [task["id"] for task in res.json["items"]] == [6, 7, 8, 9, 10]
+    assert res.json == {
+        "items": res.json["items"],
+        "page": 2,
+        "page_size": 5,
+        "total": 15,
+        "total_pages": 3,
+    }
+
+
+@pytest.mark.parametrize(("page_size", "total_pages"), [("1", 15), ("50", 1)])
+def test_list_tasks_with_page_size_at_boundaries_is_accepted(client, page_size, total_pages):
+    res = client.get(f"/api/tasks?page_size={page_size}")
+    assert res.status_code == 200
+    assert res.json["page_size"] == int(page_size)
+    assert res.json["total_pages"] == total_pages
+
+
+@pytest.mark.parametrize("page", ["not-an-integer", "1.5"])
+def test_list_tasks_with_non_integer_page_returns_400(client, page):
+    res = client.get(f"/api/tasks?page={page}")
+    assert res.status_code == 400
+    assert "error" in res.json
+
+
+def test_list_tasks_with_page_below_one_returns_400(client):
+    assert client.get("/api/tasks?page=0").status_code == 400
+
+
+@pytest.mark.parametrize("page_size", ["not-an-integer", "1.5"])
+def test_list_tasks_with_non_integer_page_size_returns_400(client, page_size):
+    res = client.get(f"/api/tasks?page_size={page_size}")
+    assert res.status_code == 400
+    assert "error" in res.json
+
+
+@pytest.mark.parametrize("page_size", ["0", "51"])
+def test_list_tasks_with_page_size_out_of_range_returns_400(client, page_size):
+    assert client.get(f"/api/tasks?page_size={page_size}").status_code == 400
+
+
+def test_list_tasks_with_no_tasks_has_zero_total_pages(client):
+    for task_id in range(1, 16):
+        assert client.delete(f"/api/tasks/{task_id}").status_code == 204
+    res = client.get("/api/tasks")
+    assert res.status_code == 200
+    assert res.json == {
+        "items": [],
+        "page": 1,
+        "page_size": 10,
+        "total": 0,
+        "total_pages": 0,
+    }
 
 
 def test_get_task_by_id(client):
@@ -100,3 +165,7 @@ def test_openapi_spec_is_served(client):
     res = client.get("/openapi.json")
     assert res.status_code == 200
     assert "/api/tasks" in res.json["paths"]
+    list_tasks = res.json["paths"]["/api/tasks"]["get"]
+    assert [param["name"] for param in list_tasks["parameters"]] == ["page", "page_size"]
+    assert list_tasks["responses"]["200"]["content"]["application/json"]["schema"]["$ref"] == "#/components/schemas/TaskPage"
+    assert "400" in list_tasks["responses"]
