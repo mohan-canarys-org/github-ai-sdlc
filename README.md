@@ -5,7 +5,8 @@ A lightweight task management application with a **Python (Flask) REST API** and
 ## Features
 
 - Create, view, update and delete tasks (CRUD)
-- Tasks displayed in a table with priority and area badges
+- Tasks displayed in a table with priority and area badges, with server-side pagination
+- Paginated task lists sorted by ID, with Previous and Next controls
 - In-app delete confirmation dialog
 - Server-side validation of all task fields
 - Interactive API documentation with Swagger UI
@@ -17,12 +18,17 @@ A lightweight task management application with a **Python (Flask) REST API** and
 Workshop/
 ├── run.ps1                  # Starts the application (frees port 5000 first)
 ├── .github/
-│   └── workflows/
-│       ├── ci-cd.yml        # Build, test, coverage, artifacts, deploy
-│       └── codeql.yml       # Code scanning (Python + JavaScript)
+│   ├── agents/
+│   │   └── task-manager-coding-agent.agent.md # Task Manager coding agent
+│   ├── instructions/
+│   │   └── app.instructions.md               # App coding and UI conventions
+│   ├── skills/
+│   │   ├── api-change/SKILL.md               # API change and test workflow
+│   │   └── ui-change/SKILL.md                # UI change and validation workflow
+│   └── workflows/                            # CI/CD, CodeQL, dependency review
 ├── app/
 │   ├── backend/
-│   │   ├── app.py               # Flask REST API
+│   │   ├── app.py               # Flask REST API, including paginated task listing
 │   │   ├── openapi.py           # OpenAPI (Swagger) specification
 │   │   ├── tasks.json           # Seed data loaded into memory at startup
 │   │   ├── reports/             # Report files served by /api/reports
@@ -31,8 +37,13 @@ Workshop/
 │   │   └── requirements-dev.txt # Test dependencies
 │   └── frontend/
 │       ├── index.html           # UI layout and styles
-│       └── app.js               # API integration and table rendering
+│       └── app.js               # API integration, task table, and pagination
 ```
+
+## Copilot Customizations
+
+- The **Task Manager Coding Agent** analyzes requests, proposes a plan for approval, then implements and tests changes and updates the README.
+- `app.instructions.md` defines app-specific coding conventions. The `api-change` and `ui-change` skills provide the corresponding implementation and validation workflows.
 
 ## Task Fields
 
@@ -92,7 +103,7 @@ python app.py
 | Method | Endpoint               | Description                                  |
 |--------|------------------------|----------------------------------------------|
 | GET    | `/api/meta`            | Allowed values for assignees, areas, priority |
-| GET    | `/api/tasks`           | List all tasks                               |
+| GET    | `/api/tasks?page=1&page_size=10` | List tasks by ID; page defaults to 1, size to 10 (max 50) |
 | GET    | `/api/tasks/{id}`      | Get a task by ID                             |
 | GET    | `/api/tasks/search?q=` | Search tasks by title                        |
 | GET    | `/api/reports?name=`   | Download a report file                       |
@@ -115,6 +126,8 @@ Invoke-RestMethod -Method Post -Uri http://localhost:5000/api/tasks -ContentType
 ```
 
 Errors are returned as `{"error": "message"}` with status `400` (validation) or `404` (not found).
+
+`GET /api/tasks` returns `{ "items": [...], "page": 1, "page_size": 10, "total": 15, "total_pages": 2 }`. Both query parameters are optional; `page` defaults to `1` and `page_size` defaults to `10`. Invalid integers, pages below `1`, and page sizes outside `1`–`50` return `400`. An empty task list has `total_pages: 0`.
 
 ## Configuration
 
